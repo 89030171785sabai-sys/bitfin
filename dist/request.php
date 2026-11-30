@@ -55,7 +55,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
     respond(405, false);
 }
-if (!in_array($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '', ['same-origin', 'none'], true)) {
+$fetchSite = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '';
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+$hasValidOrigin = in_array($origin, ['https://bitfinans.pro', 'https://www.bitfinans.pro'], true);
+if (!in_array($fetchSite, ['same-origin', 'none'], true) && !($fetchSite === '' && $hasValidOrigin)) {
     respond(403, false);
 }
 if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 8192) {
@@ -126,12 +129,25 @@ curl_setopt_array($curl, [
     CURLOPT_CONNECTTIMEOUT => 5,
     CURLOPT_TIMEOUT => 12,
 ]);
-$body = curl_exec($curl);
-$status = curl_getinfo($curl, CURLINFO_HTTP_CODE);
+$connectionErrors = [CURLE_COULDNT_RESOLVE_HOST, CURLE_COULDNT_CONNECT, CURLE_SSL_CONNECT_ERROR, CURLE_OPERATION_TIMEDOUT];
+for ($attempt = 1; $attempt <= 2; $attempt++) {
+    $body = curl_exec($curl);
+    $status = curl_getinfo($curl, CURLINFO_HTTP_CODE);
+    $curlError = curl_errno($curl);
+    $failedBeforeTransfer = $body === false && $status === 0
+        && curl_getinfo($curl, CURLINFO_PRETRANSFER_TIME) == 0
+        && in_array($curlError, $connectionErrors, true);
+    // After transfer starts, retrying an unconfirmed request could duplicate a lead.
+    if (!$failedBeforeTransfer || $attempt === 2) {
+        break;
+    }
+    usleep(250000);
+}
 curl_close($curl);
 $reply = is_string($body) ? json_decode($body, true) : null;
 $delivered = $status === 200 && ($reply['ok'] ?? false) === true;
 if (!$delivered) {
+    error_log(sprintf('Bitfinans lead %d: Telegram HTTP %d, cURL %d', $number, $status, $curlError));
     respond(502, false);
 }
 

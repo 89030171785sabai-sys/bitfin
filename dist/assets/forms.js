@@ -73,7 +73,11 @@
           download.click();
         }
         form.reset();
-        window.ym?.(114367039, 'reachGoal', 'lead_submitted');
+        try {
+          window.ym?.(114367039, 'reachGoal', 'lead_submitted');
+        } catch {
+          // Analytics must not turn a confirmed delivery into a form error.
+        }
       } catch {
         status.textContent = 'Отправка не подтвердилась. Попробуйте ещё раз или свяжитесь с нами по телефону.';
       } finally {
